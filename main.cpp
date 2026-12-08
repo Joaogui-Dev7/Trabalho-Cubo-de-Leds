@@ -283,7 +283,7 @@ class anima
     cubo_pulsa efeito;
     int quadrosCarregados = 0;
     int pausa = 500;
-    bool rodando = false;
+    int quadroAtual = 0;
 
 
     public:
@@ -294,7 +294,7 @@ class anima
     void encerra();
 
     bool carregar();
-    void reproduzir();
+    void proximoQuadro();
     void parar();
 };
 
@@ -327,14 +327,24 @@ class anima
             for(int i = 0; i < efeito.numQuadros(); i++)
             {
                 efeito.gerarQuadro(i, img);
+                if (!serial.enviarComando(img, i))
+                {
+                    cout << "Falha ao enviar o quadro " << i << endl;
+                    return false;
+                }
                 quadrosCarregados++;
             }
 
             return true;
         }
 
-        void anima::reproduzir()
+        void anima::proximoQuadro()
         {
+            serial.ativar(quadroAtual);
+            Sleep(pausa);
+            quadroAtual = (quadroAtual + 1) % quadrosCarregados;
+
+            /*
             for (int repeticao = 0; repeticao < 5; repeticao++)   // repete 5 vezes
             {
                 for (int i = 0; i < quadrosCarregados; i++)
@@ -345,29 +355,88 @@ class anima
             }
 
             serial.apagar();
+            */
         }
 
         void anima::parar()
         {
-            rodando = false;
+            serial.apagar();
+            quadroAtual = 0;
         }
 
 
 
 class aplica
 {
+    private:
+
+    anima animador;
+
+
     public:
 
     void executar();
-    void iniciar();
-    void ajustarBrilho();
 };
+
+        void aplica::executar()
+        {
+            string porta;
+            bool rodando = false;
+            char tecla = 0;
+
+
+            cout << "Digite a porta serial(ex:COM3):" << endl;
+            cin >> porta;
+
+            if (!animador.abrePorta(porta) || !animador.carregar())
+            {
+                return;
+            }
+
+            cout << "K liga/desliga a animacao. ESC sai." << endl;
+
+            // 2) repete até apertar ESC (código 27)
+            while (tecla != 27)
+            {
+                if (_kbhit())                      // apertaram alguma tecla?
+                {
+                    tecla = _getch();              // qual foi?
+
+                    if (tolower(tecla) == 'k')     // aceita 'k' e 'K'
+                    {
+                        rodando = !rodando;        // liga vira desliga, desliga vira liga
+
+                        if (!rodando)
+                        {
+                            animador.parar();      // apaga o cubo
+                        }
+                    }
+                }
+
+                if (rodando)
+                {
+                    animador.proximoQuadro();   // um quadro por volta do laço
+                }
+                else
+                {
+                    Sleep(50);                     // descansa um pouco enquanto parado
+                }
+            }
+
+            // 3) apaga o cubo e fecha a porta
+            animador.encerra();
+        }
 
 
 
 //por enquanto no main está apenas um teste da classe armazena_imagem
 int main()
 {
+    aplica app;
+    app.executar();
+    return 0;
+
+    /*
     armazena_imagem img;
     controle_serial serial;
 
@@ -387,6 +456,7 @@ int main()
     Sleep(3000);
     serial.apagar();
     return 0;
+    */
     /*
     armazena_imagem imagem;
 
