@@ -5,6 +5,9 @@
 #include <cctype>    // usado para completar o nome da porta
 #include <windows.h>
 #include <stdint.h> // para poder utilizar o 'uint8_t' cubo[8][8][8]
+#include <cmath>
+#include <algorithm>
+#include <conio.h>
 
 using namespace std;
 
@@ -17,12 +20,11 @@ class armazena_imagem
 
     public:
 
-    void limpar();
+    void limpar(); //posso usar img.limpar() para apagar todo o cubo
     void setLedCubo(int x, int y, int z, uint8_t brilho);
     uint8_t getLedCubo(int x, int y, int z);
     void somarLedCubo(int x, int y, int z, uint8_t brilho);
     const uint8_t* dados() const;
-
 };
 
         void armazena_imagem::limpar()
@@ -56,12 +58,13 @@ class armazena_imagem
         {
             if (x >= 0 && x < 8 && y >= 0 && y < 8 && z >= 0 && z < 8)
             {
-                return getLedCubo(x, y, z);  //cubo[x][y][z]; /////////////////////////////////////////////////////////////////
+                return cubo[x][y][z];  //cubo[x][y][z]; /////////////////////////////////////////////////////////////////
             }
 
             return 0;
         }
 
+        ///////////////////////////////////////////////////////////////////////////////////
         void armazena_imagem::somarLedCubo(int x, int y, int z, uint8_t brilho)
         {
             if (x >= 0 && x < 8 && y >= 0 && y < 8 && z >= 0 && z < 8)
@@ -76,6 +79,7 @@ class armazena_imagem
                 cubo[x][y][z] = novoBrilho;
             }
         }
+        /////////////////////////////////////////////////////////////////////////////////// repensar isso
 
         const uint8_t* armazena_imagem::dados() const
         {
@@ -85,14 +89,53 @@ class armazena_imagem
 
 class cubo_pulsa
 {
+    private:
+
+    int tamanho[6] = {2, 4, 6, 8, 6, 4};
+    uint8_t brilhoMax = 15;
+
+
     public:
 
-    void gerarQuadro();
-    void abertura();
-    void meioLado();
-    void brilhoDoLed();
+    int numQuadros();
+    void setBrilhoMax (uint8_t J);
 
+    void gerarQuadro(int quadro, armazena_imagem& img);
 };
+
+        int cubo_pulsa::numQuadros()
+        {
+            return 6;
+        }
+
+        void cubo_pulsa::setBrilhoMax(uint8_t J)
+        {
+            if(J > 15)
+            {
+                brilhoMax = 15;
+            }
+            else
+            {
+                brilhoMax = J;
+            }
+        }
+
+        void cubo_pulsa::gerarQuadro(int quadro, armazena_imagem& img) //Referencio a classe armazena_imagem com o img
+        {
+            int tam = tamanho[quadro];
+            img.limpar(); //apaga todos os leds, reseta o cubo
+
+            for(int x = 0; x < tam; x++)
+            {
+                for(int y = 0; y < tam; y++)
+                {
+                    for(int z = 0; z < tam; z++)
+                    {
+                        img.setLedCubo(x, y, z, brilhoMax);
+                    }
+                }
+            }
+        }
 
 
 //trabalha com a comunicação serial entre o cubo e o código
@@ -126,7 +169,6 @@ public:
     bool enviarComando(const armazena_imagem& imagem, int indice);
     bool ativar(int indice);
     bool apagar();
-
 };
 
         bool controle_serial::abrirPortaSerial(const string& nomePorta)
@@ -145,11 +187,11 @@ public:
             cfg.DCBlength = sizeof(DCB);
             GetCommState(porta, &cfg);
 
-            cfg.BaudRate = 115200;        // do PDF
-            cfg.ByteSize = 8;             // do PDF
-            cfg.Parity   = EVENPARITY;    // do PDF
+            cfg.BaudRate = 115200;
+            cfg.ByteSize = 8;
+            cfg.Parity   = EVENPARITY;
             cfg.fParity  = TRUE;
-            cfg.StopBits = ONESTOPBIT;    // do PDF
+            cfg.StopBits = ONESTOPBIT;
 
             if (!SetCommState(porta, &cfg))
             {
@@ -205,10 +247,19 @@ public:
         {
             unsigned char cmd[2] = { SNC, (unsigned char)(0x80 | indice) };
 
-            if (!enviar(cmd, 2))          return false;   // 1) SNC + CID
-            if (!esperar(MND))            return false;   // 2) cubo diz "pode mandar"
-            if (!enviar(imagem.dados(), 512)) return false; // 3) 512 bytes
-            return esperar(ACK);                          // 4) cubo confirma
+            if (!enviar(cmd, 2))
+            {
+                return false;   // 1) SNC + CID
+            }
+            if (!esperar(MND))
+            {
+                return false;   // 2) cubo diz "pode mandar"
+            }
+            if (!enviar(imagem.dados(), 512))
+            {
+                return false; // 3) 512 bytes
+            }
+            return esperar(ACK); // 4) cubo confirma
         }
 
         bool controle_serial::ativar(int indice)
@@ -226,13 +277,81 @@ public:
 
 class anima
 {
+    private:
+
+    controle_serial serial;
+    cubo_pulsa efeito;
+    int quadrosCarregados = 0;
+    int pausa = 500;
+    bool rodando = false;
+
+
     public:
 
-    void carregar();
+    bool abrePorta (const string& nome);
+    void setBrilhoMAX (uint8_t b);
+    void tempoPausa(int milisegundos);
+    void encerra();
+
+    bool carregar();
     void reproduzir();
     void parar();
-
 };
+
+        bool anima::abrePorta(const string& nome)
+        {
+            return serial.abrirPortaSerial(nome);
+        }
+
+        void anima::setBrilhoMAX (uint8_t b)
+        {
+            efeito.setBrilhoMax(b);
+        }
+
+        void anima::tempoPausa(int milisegundo)
+        {
+            pausa = milisegundo;
+        }
+
+        void anima::encerra()
+        {
+            serial.apagar();
+            serial.fechar();
+        }
+
+        bool anima::carregar()
+        {
+            armazena_imagem img;
+            quadrosCarregados = 0;
+
+            for(int i = 0; i < efeito.numQuadros(); i++)
+            {
+                efeito.gerarQuadro(i, img);
+                quadrosCarregados++;
+            }
+
+            return true;
+        }
+
+        void anima::reproduzir()
+        {
+            for (int repeticao = 0; repeticao < 5; repeticao++)   // repete 5 vezes
+            {
+                for (int i = 0; i < quadrosCarregados; i++)
+                {
+                    serial.ativar(i);
+                    Sleep(pausa);
+                }
+            }
+
+            serial.apagar();
+        }
+
+        void anima::parar()
+        {
+            rodando = false;
+        }
+
 
 
 class aplica
@@ -242,7 +361,6 @@ class aplica
     void executar();
     void iniciar();
     void ajustarBrilho();
-
 };
 
 
