@@ -1,0 +1,293 @@
+#include <iostream>
+#include <fstream>
+#include <string>
+#include <clocale>
+#include <cctype>    // usado para completar o nome da porta
+#include <windows.h>
+#include <stdint.h> // para poder utilizar o 'uint8_t' cubo[8][8][8]
+
+using namespace std;
+
+class armazena_imagem
+{
+    private:
+
+    uint8_t cubo[8][8][8] = {}; //armazena os leds do cubo - {} serve para eles começarem todos desligados
+
+
+    public:
+
+    void limpar();
+    void setLedCubo(int x, int y, int z, uint8_t brilho);
+    uint8_t getLedCubo(int x, int y, int z);
+    void somarLedCubo(int x, int y, int z, uint8_t brilho);
+    const uint8_t* dados() const;
+
+};
+
+        void armazena_imagem::limpar()
+        {
+            for(int a = 0; a < 8; a++) 
+            {
+                for(int b = 0; b < 8; b++)
+                {
+                    for(int c = 0; c < 8; c++)
+                    {
+                        cubo[a][b][c] = 0;
+                    }
+                }
+            }
+        }
+
+        void armazena_imagem::setLedCubo(int x, int y, int z, uint8_t brilho)
+        {
+            if(x >= 0 && x < 8 && y >= 0 && y < 8 && z >= 0 && z < 8)
+            {
+                if(brilho > 15)
+                {
+                    brilho = 15;
+                }
+
+                cubo[x][y][z] = brilho;
+            }
+        }
+
+        uint8_t armazena_imagem::getLedCubo(int x, int y, int z)
+        {
+            if (x >= 0 && x < 8 && y >= 0 && y < 8 && z >= 0 && z < 8)
+            {
+                return getLedCubo(x, y, z);  //cubo[x][y][z]; /////////////////////////////////////////////////////////////////
+            }
+
+            return 0;
+        }
+
+        void armazena_imagem::somarLedCubo(int x, int y, int z, uint8_t brilho)
+        {
+            if (x >= 0 && x < 8 && y >= 0 && y < 8 && z >= 0 && z < 8)
+            {
+                int novoBrilho = cubo[x][y][z] + brilho;
+
+                if (novoBrilho > 15)
+                {
+                    novoBrilho = 15;
+                }
+
+                cubo[x][y][z] = novoBrilho;
+            }
+        }
+
+        const uint8_t* armazena_imagem::dados() const
+        {
+            return &cubo[0][0][0];
+        }
+
+
+class cubo_pulsa
+{
+    public:
+
+    void gerarQuadro();
+    void abertura();
+    void meioLado();
+    void brilhoDoLed();
+
+};
+
+
+//trabalha com a comunicação serial entre o cubo e o código
+class controle_serial
+{
+private:
+
+    HANDLE porta = INVALID_HANDLE_VALUE;
+
+    const unsigned char SNC  = 0xD3;
+    const unsigned char ATX  = 0xD8;
+    const unsigned char CLR  = 0xC3;
+
+    const unsigned char ACK  = 0x41;
+    const unsigned char NAK  = 0x4E;
+    const unsigned char MND  = 0x4D;
+    const unsigned char NID  = 0x49;
+    const unsigned char TOUT = 0x44;
+
+    bool enviar(const void* dados, DWORD tamanho);
+    bool esperar(unsigned char esperado);
+
+
+public:
+
+    ~controle_serial() { fechar(); }
+
+    bool abrirPortaSerial(const string& nomePorta);
+    void fechar();
+
+    bool enviarComando(const armazena_imagem& imagem, int indice);
+    bool ativar(int indice);
+    bool apagar();
+
+};
+
+        bool controle_serial::abrirPortaSerial(const string& nomePorta)
+        {
+            string caminhoPorta = "\\\\.\\" + nomePorta;
+
+            porta = CreateFileA(caminhoPorta.c_str(), GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL); //abre a porta serial de comunicação
+
+            if (porta == INVALID_HANDLE_VALUE)
+            {
+                cout << "Erro ao abrir a porta serial!" << endl;
+                return false;//ticket inválido
+            }
+
+            DCB cfg = {};
+            cfg.DCBlength = sizeof(DCB);
+            GetCommState(porta, &cfg);
+
+            cfg.BaudRate = 115200;        // do PDF
+            cfg.ByteSize = 8;             // do PDF
+            cfg.Parity   = EVENPARITY;    // do PDF
+            cfg.fParity  = TRUE;
+            cfg.StopBits = ONESTOPBIT;    // do PDF
+
+            if (!SetCommState(porta, &cfg))
+            {
+                cout << "Erro ao configurar a porta!" << endl;
+                fechar();
+                return false;
+            }
+
+            COMMTIMEOUTS t = {};
+            t.ReadTotalTimeoutConstant  = 1000;
+            t.WriteTotalTimeoutConstant = 1000;
+            SetCommTimeouts(porta, &t);
+
+            PurgeComm(porta, PURGE_RXCLEAR | PURGE_TXCLEAR);
+            return true;
+        }
+
+        void controle_serial::fechar()
+        {
+            if (porta != INVALID_HANDLE_VALUE)
+            {
+                CloseHandle(porta);
+                porta = INVALID_HANDLE_VALUE;
+            }
+        }
+
+        bool controle_serial::enviar(const void* dados, DWORD tamanho)
+        {
+            DWORD enviados = 0;
+            return WriteFile(porta, dados, tamanho, &enviados, NULL) && enviados == tamanho;
+        }
+
+        bool controle_serial::esperar(unsigned char esperado)
+        {
+            unsigned char resp = 0;
+            DWORD lidos = 0;
+
+            if (!ReadFile(porta, &resp, 1, &lidos, NULL) || lidos != 1)
+            {
+                cout << "Cubo nao respondeu (timeout)." << endl;
+                return false;
+            }
+            if (resp != esperado)
+            {
+                cout << "Resposta inesperada: 0x" << hex << (int)resp << dec << endl;
+                return false;
+            }
+
+            return true;
+        }
+
+        bool controle_serial::enviarComando(const armazena_imagem& imagem, int indice)
+        {
+            unsigned char cmd[2] = { SNC, (unsigned char)(0x80 | indice) };
+
+            if (!enviar(cmd, 2))          return false;   // 1) SNC + CID
+            if (!esperar(MND))            return false;   // 2) cubo diz "pode mandar"
+            if (!enviar(imagem.dados(), 512)) return false; // 3) 512 bytes
+            return esperar(ACK);                          // 4) cubo confirma
+        }
+
+        bool controle_serial::ativar(int indice)
+        {
+            unsigned char cmd[2] = { ATX, (unsigned char)(0x80 | indice) };
+            return enviar(cmd, 2) && esperar(ACK);
+        }
+
+        bool controle_serial::apagar()
+        {
+            unsigned char cmd[2] = { CLR, CLR };
+            return enviar(cmd, 2) && esperar(ACK);
+        }
+
+
+class anima
+{
+    public:
+
+    void carregar();
+    void reproduzir();
+    void parar();
+
+};
+
+
+class aplica
+{
+    public:
+
+    void executar();
+    void iniciar();
+    void ajustarBrilho();
+
+};
+
+
+
+//por enquanto no main está apenas um teste da classe armazena_imagem
+int main()
+{
+    armazena_imagem img;
+    controle_serial serial;
+
+    if (!serial.abrirPortaSerial("COM3"))   // troque pela sua porta
+    {
+        return 1;
+    }
+
+    img.setLedCubo(0, 0, 0, 15);            // 1 LED aceso
+
+    if (serial.enviarComando(img, 0) && serial.ativar(0))
+    {
+        cout << "LED aceso!" << endl;
+    }
+    
+
+    Sleep(3000);
+    serial.apagar();
+    return 0;
+    /*
+    armazena_imagem imagem;
+
+    imagem.setLedCubo(3, 3, 3, 15);
+    imagem.setLedCubo(3, 3, 4, 10);
+    imagem.setLedCubo(3, 4, 3, 5);
+
+    cout << "LED 1: " << (int)imagem.getLedCubo(3, 3, 3) << endl;
+    cout << "LED 2: " << (int)imagem.getLedCubo(3, 3, 4) << endl;
+    cout << "LED 3: " << (int)imagem.getLedCubo(3, 4, 3) << endl;
+
+    imagem.somarLedCubo(3, 3, 3, 5);
+
+    cout << "\nDepois de somar brilho: " << (int)imagem.getLedCubo(3, 3, 3) << endl;
+
+    imagem.limpar();
+
+    cout << "\nDepois de limpar: " << (int)imagem.getLedCubo(3, 3, 3) << endl;
+    */
+
+    return 0;
+}
