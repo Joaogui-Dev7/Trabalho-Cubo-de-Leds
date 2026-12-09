@@ -1,12 +1,8 @@
 #include <iostream>
 #include <fstream>
 #include <string>
-#include <clocale>
-#include <cctype>    // usado para completar o nome da porta
 #include <windows.h>
 #include <stdint.h> // para poder utilizar o 'uint8_t' cubo[8][8][8]
-#include <cmath>
-#include <algorithm>
 #include <conio.h>
 
 using namespace std;
@@ -382,6 +378,7 @@ class aplica//parte da aplicação, conversa com o usuário e decide as animaç�
 
             cout << "K liga/desliga a animacao -- ESC fecha o programa." << endl;
 
+            ///////////////////////Repensar isso
             while (tecla != 27)//repete até apertar ESC (ASCII 27)
             {
                 if (_kbhit())//verifica se alguma tecla do teclado foi acionada
@@ -410,6 +407,7 @@ class aplica//parte da aplicação, conversa com o usuário e decide as animaç�
             }
 
             animador.encerra();//apaga o cubo e fecha a porta
+            ///////////////////////
         }
 
 
